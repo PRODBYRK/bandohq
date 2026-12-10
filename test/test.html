@@ -1060,8 +1060,9 @@ const ev=(w,c)=>w.eval('(async()=>{'+c+'})()');
   log('\n── v10: kunder, tre timmar, inget studioval ──');
   const day = n => { const d = new Date(); d.setDate(d.getDate()+n); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
   const BK = (id,st,d,a,b,who) => ({id,studio:st,date:d,start:a,end:b,who,title:'Hemlig mix',note:'',circleId:'',status:'',hours:null,present:[],with:[],artistId:'',up:1,del:false,paid:false});
-  w = await boot(seed({bookings:[BK('cb1','A',day(3),'12:00','16:00','ADREY'), BK('cb2','B',day(3),'13:00','15:00','ADREY'),
-    BK('cf1','A',day(4),'10:00','23:00','RKAY'), BK('cf2','B',day(4),'09:00','23:30','RKAY')]}));
+  /* Studio C (2026-12) bokas likadant som A, så att samma tider är fulla i alla tre rummen */
+  w = await boot(seed({bookings:[BK('cb1','A',day(3),'12:00','16:00','ADREY'), BK('cb2','B',day(3),'13:00','15:00','ADREY'), BK('cb3','C',day(3),'12:00','16:00','ADREY'),
+    BK('cf1','A',day(4),'10:00','23:00','RKAY'), BK('cf2','B',day(4),'09:00','23:30','RKAY'), BK('cf3','C',day(4),'10:00','23:00','RKAY')]}));
   r = await ev(w,`
     byId('p2').r='customer'; byId('p2').producer='rkay';
     Object.assign(byId('p2'), {interests:['rap'], consent:true, pnr:'990101-••••', phone:'070-222 22 22'}); save();   /* Access-profilen klar */
@@ -1096,7 +1097,7 @@ const ev=(w,c)=>w.eval('(async()=>{'+c+'})()');
   ok('fullbokade dagar syns i dagremsan', r.fullDay==='full' && r.fullChip===true, r);
   ok('kunden väljer aldrig studio', r.noStudioPick===true);
   ok('förfrågan föreslår sluttiden: tre timmar som förval', r.endT==='20:00' && /3 timmar/.test(r.end), r);
-  ok('en bokad starttid går inte att skicka', r.taken==='taken' && /Båda studiorna är bokade/.test(r.takenMsg) && r.takenBtn===true, r);
+  ok('en bokad starttid går inte att skicka', r.taken==='taken' && /Alla studior är bokade/.test(r.takenMsg) && r.takenBtn===true, r);
   ok('inte heller en som slutar efter stängning', r.late==='closed' && /sista starttid är 20:00/.test(r.lateMsg), r.lateMsg);
   ok('kunden skickar en förfrågan på 17–20 utan studio', r.rqv && r.rqv.who==='Nora Lind' && r.rqv.by==='p2' && r.rqv.paid===true
      && r.rqv.start==='17:00' && r.rqv.end==='20:00' && r.rqv.studio==='', r.rqv);
@@ -1409,7 +1410,8 @@ const ev=(w,c)=>w.eval('(async()=>{'+c+'})()');
   ok('utan kryss skapas inget konto', /Kryssa i/.test(r.noConsent) && r.created===false, r);
 
   w = await boot(seed({bookings:[{id:'ob1',studio:'A',date:'2027-03-10',start:'12:00',end:'14:00',who:'RKAY',title:'x',note:'',circleId:'',status:'',hours:null,present:[],with:[],artistId:'',up:1,del:false,paid:false},
-    {id:'ob2',studio:'B',date:'2027-03-10',start:'12:00',end:'14:00',who:'ADREY',title:'x',note:'',circleId:'',status:'',hours:null,present:[],with:[],artistId:'',up:1,del:false,paid:false}]}));
+    {id:'ob2',studio:'B',date:'2027-03-10',start:'12:00',end:'14:00',who:'ADREY',title:'x',note:'',circleId:'',status:'',hours:null,present:[],with:[],artistId:'',up:1,del:false,paid:false},
+    {id:'ob3',studio:'C',date:'2027-03-10',start:'12:00',end:'14:00',who:'V2K',title:'x',note:'',circleId:'',status:'',hours:null,present:[],with:[],artistId:'',up:1,del:false,paid:false}]}));
   r = await ev(w,`
     const okStarts = () => slotStarts('2027-03-10', booked()).filter(s=>s.st==='ok' && s.t%60===0).map(s=>s.hm).join(',');
     const def = okStarts();
@@ -1886,6 +1888,46 @@ const ev=(w,c)=>w.eval('(async()=>{'+c+'})()');
     return {view:/Din målsättning/.test(g) && !/RKAYS EGET MÅL/i.test(g), own:own && own.cat, gen:/LÅNGSIKTIGA PROJEKT/i.test(gen) && /\\+ MÖJLIGHET/i.test(gen), add, editAz};`);
   ok('kamerateamet har sin egen målsättning — och ser ingen annans', r.view===true && r.own==='utveckling', r);
   ok('och kan lägga till i allmänna agendan men inte ändra andras punkter', r.gen===true && r.add===true && r.editAz===false, r);
+
+  /* ============ STUDIO C (NERE) ============ */
+  log('\n── Studio C (nere): ett tredje rum att boka ──');
+  w = await boot(seed({bookings:[BK('sc1','A',day(6),'12:00','15:00','RKAY'), BK('sc2','B',day(6),'12:00','15:00','ADREY')]}));
+  r = await ev(w,`
+    window.confirm = () => true;
+    S.session.member='AZ';
+    openForm(null, '${day(6)}');
+    const picks = [...document.querySelectorAll('.spick')].map(b=>b.dataset.s+':'+b.querySelector('b').textContent).join('|');
+    const cls = document.querySelector('.studiopick').className;
+    document.getElementById('fStart').value='12:00'; document.getElementById('fEnd').value='14:00';
+    pickStudio('A'); checkForm(); const clashA = document.getElementById('clash').innerHTML;
+    pickStudio('C'); checkForm(); const okC = document.getElementById('clash').textContent, stC = document.getElementById('st-C').textContent;
+    closeSheet();
+    go('week'); const sched = [...document.querySelectorAll('#view .chip')].map(c=>c.textContent.trim()).join('|');
+    go('today'); const live = document.querySelectorAll('.live-pair > *').length, liveCls = document.querySelector('.live-pair').className;
+    openStudios(); const names = [...document.querySelectorAll('#sheetBody input:not([type=time])')].map(i=>i.id+':'+i.value).join('|');
+    document.getElementById('sC').value = 'Studio C nere'; saveStudios();
+    const saved = S.studios.C;
+    return {picks, cls, clashA:/Krock i/.test(clashA) && /Studio C \\(nere\\) är ledig, byt dit/.test(clashA), okC, stC, sched, live, liveCls, names, saved,
+      room: roomOf({studio:'C'})};`);
+  ok('boka pass: Studio A, The Booth, Studio C (nere) och Övrig studio, två och två', r.picks==='A:Studio A|B:The Booth|C:Studio C (nere)|X:Övrig studio' && /rooms-4/.test(r.cls), r);
+  ok('krock i A: förslaget är Studio C, som är ledig', r.clashA===true, r);
+  ok('Studio C är ledig och går att boka', /Ledigt/.test(r.okC) && /Studio C \(nere\)/.test(r.okC) && r.stC==='Ledig', r);
+  ok('schemat kan filtreras på Studio C', /Studio C \(nere\)/.test(r.sched), r.sched);
+  ok('idag: ett kort per rum, tre', r.live===3 && /rooms-3/.test(r.liveCls), r);
+  ok('Studios: tre namn, och C går att döpa om', /sC:Studio C \(nere\)/.test(r.names) && r.saved==='STUDIO C NERE', r);
+  /* en förfrågan när A och B är upptagna: kan godkännas i C */
+  r = await ev(w,`
+    S.studios.C = 'STUDIO C (NERE)';
+    S.bookings.push({id:'scr',studio:'',date:'${day(6)}',start:'12:00',end:'15:00',who:'Nora Lind',title:'Studiotid',note:'',circleId:'',status:'request',
+      reqBy:'p2',hours:null,present:[],with:['RKAY'],artistId:'',up:Date.now(),del:false,paid:true});
+    save(); S.session.member='AZ';
+    openApprove('scr');
+    const picks = [...document.querySelectorAll('#sheetBody .spick')].map(b=>b.querySelector('b').textContent+':'+(b.disabled?'upptagen':'ledig')).join('|');
+    await doApprove('scr','C');
+    const b = S.bookings.find(x=>x.id==='scr');
+    return {picks, studio:b.studio, status:b.status, color:SC.C};`);
+  ok('godkänn: A och B upptagna, Studio C ledig', r.picks==='Studio A:upptagen|The Booth:upptagen|Studio C (nere):ledig', r.picks);
+  ok('förfrågan bokas i Studio C, med egen färg', r.studio==='C' && r.status==='' && r.color==='#d97706', r);
 
   /* ============ BANDO HQ ACCESS ============ */
   log('\n── Bando HQ Access: registreringssidan, appen, Fördela, profilen, inställningarna ──');

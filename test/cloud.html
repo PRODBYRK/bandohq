@@ -236,6 +236,8 @@ const mails = async () => (await fetch(EMU+'/__mail')).json();
     return {reg, done:/Välkommen in/.test(document.getElementById('stage').textContent), msg:(document.getElementById('msg')||{}).textContent||''};`);
   ok('en kundlänk (#join) leder till Access-sidan, där kontot skapas', redirected && r.reg && r.done, {redirected, r});
   w = await goPg('../index.html?cb=' + Math.random() + '#welcome');
+  /* Studio C (2026-12): bokad samma tid som A och B, så att tiden är full i alla tre rummen */
+  await fetch(EMU + '/__sql', {method:'POST', body:JSON.stringify({sql:"insert into records(kind,id,data,up) values('booking','fullc', jsonb_build_object('id','fullc','studio','C','date','" + D(3) + "','start','18:00','end','21:00','who','Extern','title','Hemlig mix','circleId','','status','','present','[]'::jsonb,'with','[]'::jsonb), 1)"})});
   r = await ev(w,`${wait(700)}
     const view = roleView();
     await cloudView(); render();

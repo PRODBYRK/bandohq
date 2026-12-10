@@ -88,8 +88,13 @@ def page(name, timeout=900):
     return not fails and bool(summary)
 
 
+# db.test.mjs är skriven mot kalendern runt 2026-11-26 — den körs med testklockan (samma klockslag, det datumet).
+CLOCK = {'db.test.mjs': '2026-11-26'}
 def node(script):
-    r = subprocess.run(['node', script], cwd=os.path.join(ROOT, 'db', 'test'), capture_output=True, text=True)
+    cmd, env = ['node', script], dict(os.environ)
+    if script in CLOCK:
+        cmd = ['node', '--import', './testklocka.mjs', script]; env['TEST_DATE'] = CLOCK[script]
+    r = subprocess.run(cmd, cwd=os.path.join(ROOT, 'db', 'test'), capture_output=True, text=True, env=env)
     out = r.stdout + r.stderr
     for l in out.splitlines():
         if l.startswith('FAIL') or 'Error' in l: print('  ' + l)

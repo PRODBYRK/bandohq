@@ -314,8 +314,9 @@ input[type=date],input[type=time]{min-height:46px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .two.end{align-items:end}                                  /* fälten i jämnhöjd även när en etikett bryts */
 .studiopick{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.studiopick.three{grid-template-columns:1fr 1fr 1fr}
-@media (max-width:420px){ .studiopick.three{grid-template-columns:1fr 1fr} .studiopick.three .spick:last-child{grid-column:1 / -1} }
+.studiopick.three,.studiopick.rooms-3{grid-template-columns:1fr 1fr 1fr}
+.studiopick.rooms-4{grid-template-columns:1fr 1fr}
+@media (max-width:420px){ .studiopick.three,.studiopick.rooms-3{grid-template-columns:1fr 1fr} .studiopick.three .spick:last-child,.studiopick.rooms-3 .spick:last-child{grid-column:1 / -1} }
 .spick{position:relative;overflow:hidden;border:1px solid var(--line2);background:transparent;border-radius:var(--r-sm);padding:14px 13px 14px 17px;
   color:var(--txt);font:inherit;text-align:left;transition:transform .16s var(--ease),border-color .16s}
 .spick::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--s,transparent)}
@@ -966,6 +967,8 @@ body.np-on{padding-bottom:calc(160px + var(--safeB))}
 /* lite bredare skärmar: studiokorten bredvid varandra */
 @media (min-width:700px){
   .live-pair{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)}
+  .live-pair.rooms-3{grid-template-columns:1fr 1fr 1fr}
+  @media (max-width:640px){ .live-pair.rooms-3{grid-template-columns:1fr 1fr} .live-pair.rooms-3>.card:last-child{grid-column:1 / -1} }
   .live-pair>.card{margin-bottom:0!important}
   .kpis{grid-template-columns:repeat(4,1fr)}
 }
@@ -1314,13 +1317,18 @@ const DEFAULT_CREW = [
   {id:'nabbe',    n:'Nabbe',    r:'admin',    c:'#0284c7', g:'#38bdf8'},
   {id:'moez',     n:'Moez',     r:'camera',   c:'#d97706', g:'#fbbf24', team:'Moez', ig:'moez'}
 ];
-const SC = {A:'#7c3aed', B:'#0284c7', X:'#a39bae'};  /* studio A/B — 2 validerade serier; X = övrig studio (neutral) */
+const SC = {A:'#7c3aed', B:'#0284c7', C:'#d97706', X:'#a39bae'};  /* studio A/B/C — 3 validerade serier (all-pairs mot #121017); X = övrig studio (neutral) */
+/* Bandos egna rum. Studio C (nere) kom till 2026-12. Alla rum krockar, har studiokontroll och
+   räknas i beläggningen; namnen sätts i Studios (S.studios), standardnamnen står här. */
+const ROOMS = ['A','B','C'];
+const ROOM_DEFAULT = {A:'STUDIO A', B:'STUDIO B', C:'STUDIO C (NERE)'};
+const roomName = k => niceName(S.studios[k] || ROOM_DEFAULT[k] || ('Studio ' + k));
 /* Övrig studio: när producenterna jobbar i någon annans studio. Passet bär studio 'X' och platsen i
    place ("Studio Rymden, Hornsgatan 12"). Övriga studior krockar aldrig i schemat och har ingen
    studiokontroll — de är inte Bandos rum. */
 const EXT = 'X';
 const isExt = b => !!b && b.studio === EXT;
-const roomOf = b => !b ? '' : isExt(b) ? (b.place || 'Övrig studio') : niceName(S.studios[b.studio] || '');
+const roomOf = b => !b ? '' : isExt(b) ? (b.place || 'Övrig studio') : b.studio ? roomName(b.studio) : '';
 /* Namn som sparats i versaler ("STUDIO A", "THE BOOTH") visas som vanliga namn i löptext och etiketter. */
 const niceName = n => /[a-zåäöéü]/.test(n) ? n : String(n).toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
 const SEQ = ['#1c1219','#3a1530','#5a1848','#7d1a62','#a81b7e','#d93a9e','#ff6ad8']; /* sekventiell magenta, mörkt → ljust */
@@ -1337,7 +1345,7 @@ function blank(){
        en egen lista utan ett filter på rollen — det är vad som gör att
        managern kan befordra vem som helst till vad som helst. */
     accounts:DEFAULT_CREW.map(m=>Object.assign({email:'',active:true,del:false,up:0},m)),
-    studios:{A:'STUDIO A', B:'STUDIO B'}, bookings:[], files:[],
+    studios:Object.assign({}, ROOM_DEFAULT), bookings:[], files:[],
     /* ---- studiecirklarna (Bando Foundation) ----
        Håller sig medvetet isär från crewet: crewet är användare med
        inloggning, programdeltagarna är POSTER som crewet hanterar.
@@ -1629,8 +1637,8 @@ function circlePlanLocal(cid, dates, start, studio){
   const end = plusH(start, meetHours());
   return dates.map(date=>{
     const d = {circleId:cid, leaderId:lid, date, start, end, studio}, yr = date.slice(0,4);
-    if(studio ? !freeAt(studio, date, start, end, null) : !['A','B'].some(st=>freeAt(st, date, start, end, null)))
-      return {date, ok:false, reason: studio ? 'Studion är upptagen' : 'Båda studiorna är upptagna'};
+    if(studio ? !freeAt(studio, date, start, end, null) : !ROOMS.some(st=>freeAt(st, date, start, end, null)))
+      return {date, ok:false, reason: studio ? 'Studion är upptagen' : 'Alla studior är upptagna'};
     const err = circleSessionError(d, null, extra[yr]||0);
     if(err) return {date, ok:false, reason:err};
     extra[yr] = (extra[yr]||0) + dur(d);
@@ -5356,7 +5364,7 @@ function mergeData(d){
       else if((nx.up||0) > (ex.up||0)) Object.assign(ex, nx);
     });
   });
-  if(d.s && (d.sUp||0) > (S.studiosUp||0)){ S.studios = d.s; S.studiosUp = d.sUp; }
+  if(d.s && (d.sUp||0) > (S.studiosUp||0)){ S.studios = Object.assign({}, ROOM_DEFAULT, d.s); S.studiosUp = d.sUp; }
   if(d.dbx && (d.dbx.up||0) > (S.dropbox.up||0)) S.dropbox = Object.assign({}, S.dropbox, d.dbx);
   if(d.rates && (d.rates.up||0) > (S.rates.up||0)) S.rates = d.rates;
   save();
@@ -6291,9 +6299,9 @@ function parseAgendaText(text, weekMonday){
     let artistId = '';
     for(const a of artists){ const re = nameRe(a.n); if(re.test(rest)){ artistId = a.id; rest = rest.replace(re,' '); break; } }
     let studio = '';
-    const st = rest.match(/studio\s*([ab])\b/i);
+    const st = rest.match(/studio\s*([abc])\b/i);
     if(st){ studio = st[1].toUpperCase(); rest = rest.replace(st[0],' '); }
-    else ['A','B'].forEach(k=>{ const re = nameRe(S.studios[k]); if(!studio && re.test(rest)){ studio=k; rest=rest.replace(re,' '); } });
+    else ROOMS.forEach(k=>{ const re = nameRe(S.studios[k] || ROOM_DEFAULT[k]); if(!studio && re.test(rest)){ studio=k; rest=rest.replace(re,' '); } });
 
     const clean = s => s.replace(/(?<![\p{L}])(med|i|och|kl|samt|på)(?![\p{L}])/giu,' ')
       .replace(/[+&,:;–—-]/g,' ').replace(/\s+/g,' ').trim();
@@ -6374,7 +6382,7 @@ function previewParse(){
         <div class="mrole"><span style="color:${glow(s.who)}">${esc(s.who||'?')}</span>${
           s.with.map(n=>' + <span style="color:'+col(n)+'">'+esc(n)+'</span>').join('')}
           · ${esc(roomOf(s))}${s.artistId?' · '+esc(artistById(s.artistId).n):''} · ${esc(s.title)}</div>
-        ${s.clash?`<div class="tiny" style="color:var(--bad2);margin-top:4px">Krockar — båda studiorna är upptagna</div>`:''}`, s.clash)).join('')}`:''}
+        ${s.clash?`<div class="tiny" style="color:var(--bad2);margin-top:4px">Krockar — alla studior är upptagna</div>`:''}`, s.clash)).join('')}`:''}
     ${parsed.tasks.length?`<div class="eyebrow">VECKANS UPPGIFTER<span class="ln"></span><span>${parsed.tasks.length}</span></div>
       ${parsed.tasks.map((t,i)=>row('t',i,`<div style="font-size:14px">${esc(t.text)}</div>
         <div class="mrole">${t.who?`<span style="color:${glow(t.who)}">${esc(t.who)}</span>`:'Alla'}</div>`)).join('')}`:''}
@@ -7139,8 +7147,8 @@ function vToday(){
     ${backupBanner()}
     ${checkBanner()}
     ${inboxCard()}
-    <div class="stagger live-pair">
-      ${['A','B'].map((s,i)=>liveCard(s,i)).join('')}
+    <div class="stagger live-pair rooms-${ROOMS.length}">
+      ${ROOMS.map((s,i)=>liveCard(s,i)).join('')}
     </div>
     <div class="today-grid">
     <section>
@@ -7199,7 +7207,7 @@ function weekAgendaCard(){
     </div>`;
 }
 function liveCard(s, idx){
-  const now = nowIn(s), nx = nextIn(s), name = S.studios[s];
+  const now = nowIn(s), nx = nextIn(s), name = S.studios[s] || ROOM_DEFAULT[s];
   if(now){
     const p = Math.min(100,Math.max(0,(new Date()-startAt(now))/(endAt(now)-startAt(now))*100));
     const left = Math.max(0, Math.round((endAt(now)-new Date())/60000));
@@ -7255,10 +7263,8 @@ function vWeek(){
     <div class="days">${grid}</div>
     <div class="chips" style="margin-top:13px">
       <button class="chip ${!fWho&&!fStudio?'on':''}" onclick="fWho=null;fStudio=null;render()">Alla</button>
-      <button class="chip ${fStudio==='A'?'on':''}" onclick="fStudio=fStudio==='A'?null:'A';render()">
-        <i class="sw" style="background:${SC.A}"></i>${esc(niceName(S.studios.A))}</button>
-      <button class="chip ${fStudio==='B'?'on':''}" onclick="fStudio=fStudio==='B'?null:'B';render()">
-        <i class="sw" style="background:${SC.B}"></i>${esc(niceName(S.studios.B))}</button>
+      ${ROOMS.map(k=>`<button class="chip ${fStudio===k?'on':''}" onclick="fStudio=fStudio==='${k}'?null:'${k}';render()">
+        <i class="sw" style="background:${SC[k]}"></i>${esc(roomName(k))}</button>`).join('')}
       ${leaderPool().map(m=>`<button class="chip ${fWho===m.n?'on':''}"
         onclick="fWho=fWho==='${m.n}'?null:'${m.n}';render()">
         <i class="sw" style="background:${m.c}"></i>${esc(m.n)}</button>`).join('')}
@@ -7402,10 +7408,10 @@ function vTeam(){
             <div class="mrole">${ms.length>1 ? ms.map(a=>esc(a.n)).join(', ') : 'Kamerateam'} · ${nt(n,'fil i galleriet','filer i galleriet')}</div></div>
           ${ms[0].ig?`<span class="tiny muted">@${esc(ms[0].ig)}</span>`:''}</div>`; }).join('')}` : ''}
     <div class="eyebrow">STUDIOBELÄGGNING · VECKA ${weekNo(weekStart)}<span class="ln"></span></div>
-    ${['A','B'].map(s=>{
+    ${ROOMS.map(s=>{
       const h=wk.filter(b=>b.studio===s).reduce((a,b)=>a+dur(b),0), p=Math.min(100,h/70*100);
       return `<div class="card" style="margin-bottom:9px">
-        <div class="row"><div class="studio-name grow">${esc(niceName(S.studios[s]))}</div>
+        <div class="row"><div class="studio-name grow">${esc(roomName(s))}</div>
           <b class="nums" style="font-size:15px">${hh(h)}h<span style="color:var(--mut);font-weight:500"> / 70</span></b></div>
         <div class="bar"><i style="width:${p}%;background:${SC[s]};box-shadow:0 0 12px ${SC[s]}"></i></div></div>`;
     }).join('')}
@@ -8014,7 +8020,7 @@ async function inviteAll(){
      staplar bär samma hue. Identiteten bärs av namnet + prickens färg,
      inte av stapelfärgen (att färga staplar efter värde slösar bort
      identitetskanalen på det stapellängden redan visar).
-   · Studio A/B är två riktiga serier → två validerade kategoriska slots,
+   · Studio A/B/C är tre riktiga serier → tre validerade kategoriska slots,
      med både legend och direktetiketter.
    · Värmekartan är magnitud → en hue, ljus→mörk, aldrig regnbåge.
    · Siffror och etiketter bär textfärger, aldrig seriefärgen.
@@ -8047,7 +8053,7 @@ function vDash(){
   const H = l => l.reduce((a,b)=>a+dur(b),0);
   const hours = H(cur), pHours = H(prev);
   const days = Math.max(1, Math.round((r.to-r.from)/864e5));
-  const cap = days * 2 * 14;                       /* två studios, 14 rimliga timmar per dygn */
+  const cap = days * ROOMS.length * 14;           /* Bandos rum, 14 rimliga timmar per dygn och rum */
   const util = cap ? hours/cap*100 : 0;
   const pCap = Math.max(1, Math.round((rp.to-rp.from)/864e5)) * 2 * 14;
   const rev = revenue(cur), pRev = revenue(prev);
@@ -8150,18 +8156,18 @@ function barsPerProducer(cur, prev){
     Ett pass räknas på alla som var med, så staplarna kan tillsammans bli fler än studiotimmarna.</div>`;
 }
 
-/* Två riktiga serier → två kategoriska slots, legend + direktetiketter. */
+/* Tre riktiga serier (A, B, C) → tre kategoriska slots, legend + direktetiketter. */
 function studioBars(cur, days){
   const cap = days*14;
-  const data = ['A','B'].map(s=>({s, h:cur.filter(b=>b.studio===s).reduce((a,b)=>a+dur(b),0)}));
+  const data = ROOMS.map(s=>({s, h:cur.filter(b=>b.studio===s).reduce((a,b)=>a+dur(b),0)}));
   const max = Math.max(1, cap, ...data.map(d=>d.h));
   const W=340, RH=52;
   return `<div class="chart"><svg viewBox="0 0 ${W} ${data.length*RH}" role="img"
-      aria-label="Beläggning per studio: ${data.map(d=>S.studios[d.s]+' '+hh(d.h)+' av '+cap+' timmar').join(', ')}">
+      aria-label="Beläggning per studio: ${data.map(d=>roomName(d.s)+' '+hh(d.h)+' av '+cap+' timmar').join(', ')}">
     ${data.map((d,i)=>{
       const y=i*RH, w=Math.max(d.h>0?3:0, d.h/max*W);
       return `<g>
-        <text class="ct-lab" x="0" y="${y+12}">${esc(S.studios[d.s])}</text>
+        <text class="ct-lab" x="0" y="${y+12}">${esc(roomName(d.s))}</text>
         <text class="ct-val" x="${W}" y="${y+12}" text-anchor="end">${hh(d.h)} h
           <tspan class="ct-ax" dx="4">av ${cap}</tspan></text>
         <rect x="0" y="${y+20}" width="${W}" height="11" rx="5.5" fill="rgba(255,255,255,.05)"/>
@@ -8170,8 +8176,8 @@ function studioBars(cur, days){
       </g>`;
     }).join('')}
   </svg></div>
-  <div class="legend">${['A','B'].map(s=>
-    `<span><i style="background:${SC[s]}"></i>${esc(niceName(S.studios[s]))}</span>`).join('')}</div>`;
+  <div class="legend">${ROOMS.map(s=>
+    `<span><i style="background:${SC[s]}"></i>${esc(roomName(s))}</span>`).join('')}</div>`;
 }
 
 /* Magnitud → en hue, ljus→mörk. Tomma rutor sjunker mot ytan. */
@@ -8822,7 +8828,7 @@ function groupFacts(c, leads){
   const moment = p ? (p.finished ? 'Kursen klar' : `Nivå ${p.level} · ${p.next.title}`) : cur ? cur.title : '—';
   return `<div class="card facts">
     <div class="kv"><span>SCHEMA</span><b>${esc(slotText(c) || 'Ingen fast tid')}</b></div>
-    <div class="kv"><span>RUM</span><b>${c.studio ? esc(niceName(S.studios[c.studio]||c.studio)) : 'Väljs per träff'}</b></div>
+    <div class="kv"><span>RUM</span><b>${c.studio ? esc(roomName(c.studio)) : 'Väljs per träff'}</b></div>
     <div class="kv"><span>MOMENT</span><b>${esc(moment)}</b></div>
     <div class="kv"><span>ROTATION</span><b>Fas ${ph} · ledaren och ${ph===2?'tre':'två'} deltagare per träff${c.phaseAt?`<br><span class="tiny muted">sedan ${esc(new Date(c.phaseAt).toLocaleDateString('sv-SE',{day:'numeric',month:'short'}))}${c.phaseNote?' — '+esc(c.phaseNote):''}</span>`:''}
       ${cadm?`<br><button class="linkbtn inline" onclick="setPhase('${c.id}',${ph===2?1:2})">${ph===2?'Tillbaka till fas 1':'Aktivera fas 2'}</button>`:''}</b></div>
@@ -9310,14 +9316,14 @@ function slotState(date, list, hm, spans, pspans, len){
   const t = toMin(hm), now = new Date(), L = len || slotLen;
   if(t < toMin(openFrom()) || t + L > dayEnd()) return 'closed';
   if(date < iso(now) || (date === iso(now) && t < now.getHours()*60 + now.getMinutes() + 30)) return 'past';
-  spans = spans || ['A','B'].map(st=>busySpans(date, st, list));
+  spans = spans || ROOMS.map(st=>busySpans(date, st, list));
   if(!spans.some(sp => !sp.some(([s,e]) => s < t + L && t < e))) return 'taken';
   const hit = (pspans || prodSpans(date)).find(([s,e]) => s < t + L && t < e);
   if(hit){ slotBusyName = hit[2]; return 'producer'; }
   return 'ok';
 }
 function slotStarts(date, list){
-  const spans = ['A','B'].map(st=>busySpans(date, st, list)), ps = prodSpans(date), out = [];
+  const spans = ROOMS.map(st=>busySpans(date, st, list)), ps = prodSpans(date), out = [];
   for(let t = toMin(openFrom()); t + slotLen <= dayEnd(); t += 30) out.push({t, hm:toHm(t), st:slotState(date, list, toHm(t), spans, ps)});
   return out;
 }
@@ -9329,7 +9335,7 @@ function dayState(date, list){
   return ss.some(s=>s.st==='ok') ? 'free' : ss.some(s=>s.st==='taken' || s.st==='producer') ? 'full' : 'past';
 }
 const slotWhy = (st, len) => st==='len' ? 'Ett pass är mellan en och tolv timmar.'
-  : st==='taken' ? 'Båda studiorna är bokade då. Välj en annan starttid.'
+  : st==='taken' ? 'Alla studior är bokade då. Välj en annan starttid.'
   : st==='producer' ? `${slotBusyName || 'Producenten'} är upptagen då. Välj en annan tid${slotProd && slotProd.names.length > 1 ? '' : ' eller en annan producent'}.`
   : st==='past' ? 'Den tiden har redan varit eller är för nära — välj en senare.'
   : `Studion har öppet ${openFrom()}–${openTo()}. Passet är ${lenTxt(len || slotLen)}, så sista starttid är ${toHm(Math.max(toMin(openFrom()), dayEnd()-(len || slotLen)))}.`;
@@ -9356,7 +9362,7 @@ function slotPicker(c){
   const n = new Date(), nowMin = ds === today ? n.getHours()*60 + n.getMinutes() : ds < today ? to : from;
   const ticks = []; for(let t = Math.ceil(from/60)*60; t <= to; t += 180) ticks.push(t);
   const sel = c.sel && slotState(ds, c.list, c.sel)==='ok' ? toMin(c.sel) : null;
-  const bar = stu => `<div class="tl-n">${esc(niceName(S.studios[stu]||stu))}</div>
+  const bar = stu => `<div class="tl-n">${esc(roomName(stu))}</div>
     <div class="tl-bar">
       ${nowMin > from ? `<i class="tl-past" style="width:${pct(nowMin).toFixed(2)}%"></i>` : ''}
       ${busySpans(ds, stu, c.list).filter(([s,e])=>e > from && s < to).map(([s,e,b])=>{
@@ -9616,7 +9622,7 @@ function inboxCard(){
 }
 function openLead(id){
   const l = (S.leads||[]).find(x=>x.id===id); if(!l || !can('answerLeads')) return;
-  const free = ['A','B'].filter(st=>freeAt(st, l.date, l.start_t, l.end_t, null));
+  const free = ROOMS.filter(st=>freeAt(st, l.date, l.start_t, l.end_t, null));
   openSheet(`${X}<h2>${esc(l.name)}</h2>
     <div class="sub">Ny kund · vill boka ${esc(longDate(l.date))} ${l.start_t}–${l.end_t}</div>
     <div style="margin-top:12px">
@@ -9624,9 +9630,9 @@ function openLead(id){
       ${l.email?`<div class="kv"><span>E-POST</span><b><a href="mailto:${esc(l.email)}" style="color:var(--txt)">${esc(l.email)}</a></b></div>`:''}
       ${l.message?`<div class="kv" style="border:0"><span>MEDDELANDE</span><b style="font-weight:500">${esc(l.message)}</b></div>`:''}</div>
     <label class="lbl">GODKÄNN I</label>
-    <div class="studiopick">${['A','B'].map(st=>{ const ok = free.includes(st);
+    <div class="studiopick rooms-${ROOMS.length}">${ROOMS.map(st=>{ const ok = free.includes(st);
       return `<button class="spick ${l.studio===st&&ok?'on':''}" ${ok?`onclick="approveLead('${l.id}','${st}')"`:'disabled'} style="--s:${SC[st]};${ok?'':'opacity:.4'}">
-        <b>${esc(niceName(S.studios[st]))}</b><span>${ok?(l.studio===st?'Önskad · ledig':'Ledig'):'Upptagen'}</span></button>`; }).join('')}</div>
+        <b>${esc(roomName(st))}</b><span>${ok?(l.studio===st?'Önskad · ledig':'Ledig'):'Upptagen'}</span></button>`; }).join('')}</div>
     <div class="note">${l.email ? 'Godkänn = tiden bokas och kunden får en bokningsbekräftelse på mejlen, med en länk för att skapa sitt konto.'
       : 'Kunden har bara lämnat telefonnummer. Godkänn = tiden bokas, och du får en färdig text med länken att skicka som sms.'}</div>
     <button class="btn ghost" style="margin-top:14px" onclick="declineLead('${l.id}')">Avböj</button>`);
@@ -9653,7 +9659,7 @@ async function approveLead(id, studio){
     render();
     if(l.email || !tok) return closeSheet();
     /* ingen e-post: crewet skickar bekräftelsen och länken själva */
-    leadText = `Hej ${l.name.split(' ')[0]}! Din tid ${longDate(l.date).toLowerCase()} ${l.start_t}–${l.end_t} är bokad i ${niceName(S.studios[studio])}. `
+    leadText = `Hej ${l.name.split(' ')[0]}! Din tid ${longDate(l.date).toLowerCase()} ${l.start_t}–${l.end_t} är bokad i ${roomName(studio)}. `
       + `Skapa ditt konto i BANDOHQ här: ${inviteUrl(tok)}`;
     openSheet(`${X}<h2>Bokad</h2>
       <div class="sub">${esc(l.name)} har ingen e-post — skicka bekräftelsen själv.</div>
@@ -9682,7 +9688,7 @@ function openApprove(id){
   const b = S.bookings.find(x=>x.id===id); if(!b) return;
   if(!mayAnswer(b)) return toast('Bara cirkelns ledare kan svara');
   const who = byId(b.reqBy);
-  const free = ['A','B'].filter(st=>freeAt(st, b.date, b.start, b.end, b.id));
+  const free = ROOMS.filter(st=>freeAt(st, b.date, b.start, b.end, b.id));
   /* kundförfrågan: producenterna artisten valde är förvalda — admin kan ändra */
   const cust = !b.circleId, ids = (b.with||[]).map(n=>(byName(n)||{}).id).filter(Boolean);
   openSheet(`${X}
@@ -9692,12 +9698,12 @@ function openApprove(id){
     ${cust ? `<label class="lbl">PRODUCENT${can('manageCrew') ? '' : ' <span class="muted">— artistens val</span>'}</label>
       ${can('manageCrew') ? prodPicker('appr', ids) : `<div class="tiny">${(b.with||[]).map(esc).join(', ') || 'Ingen vald'}</div>`}` : ''}
     <label class="lbl">VÄLJ STUDIO</label>
-    <div class="studiopick">${['A','B'].map(st=>{
+    <div class="studiopick rooms-${ROOMS.length}">${ROOMS.map(st=>{
       const ok = free.includes(st);
       return `<button class="spick" ${ok?`onclick="doApprove('${id}','${st}')"`:'disabled'}
         style="--s:${SC[st]};${ok?'':'opacity:.4'}">
-        <b>${esc(niceName(S.studios[st]))}</b><span>${ok?'Ledig':'Upptagen'}</span></button>`;}).join('')}</div>
-    ${free.length?'':`<div class="warn">Båda studiorna är upptagna den tiden.
+        <b>${esc(roomName(st))}</b><span>${ok?'Ledig':'Upptagen'}</span></button>`;}).join('')}</div>
+    ${free.length?'':`<div class="warn">Alla studior är upptagna den tiden.
       Avböj förfrågan, eller be om en annan tid.</div>`}
     <button class="btn ghost" style="margin-top:20px" onclick="declineRequest('${id}')">Avböj i stället</button>`);
 }
@@ -9706,14 +9712,14 @@ async function doApprove(id, studio){
   if(!mayAnswer(b)) return toast('Bara cirkelns ledare kan svara');
   /* Kollas igen vid godkännandet — någon kan ha bokat tiden under tiden. */
   if(!freeAt(studio, b.date, b.start, b.end, b.id))
-    return toast(niceName(S.studios[studio]) + ' hann bli upptagen');
+    return toast(roomName(studio) + ' hann bli upptagen');
   const doit = b.circleId ? circleAct : act;
   if(!await doit('answer_request', {p_booking:id, p_approve:true, p_studio:studio}, ()=>{
     if(b.circleId){ const err = circleSessionError(Object.assign({}, b, {studio}), b.id); if(err) return err; }
     const w = !b.circleId && can('manageCrew') && pickProd.appr ? [...pickProd.appr].map(id=>(byId(id)||{}).n).filter(Boolean) : null;
     Object.assign(b, {studio, status:'', up:Date.now()}, w ? {with:w} : {}); save(); })) return;
   closeSheet(); render();
-  toast('Godkänd · ' + niceName(S.studios[studio]) + ' bokad'); sync(true);
+  toast('Godkänd · ' + roomName(studio) + ' bokad'); sync(true);
 }
 async function declineRequest(id){
   const b = S.bookings.find(x=>x.id===id); if(!b) return;
@@ -10532,16 +10538,14 @@ async function endInvite(tok){
 function openStudios(){
   if(!can('manageStudios')) return;
   openSheet(`${X}<h2>Studios</h2><div class="sub">Ge era rum riktiga namn.</div>
-    <label class="lbl">STUDIO 1</label><input id="sA" value="${esc(niceName(S.studios.A))}" maxlength="18">
-    <label class="lbl">STUDIO 2</label><input id="sB" value="${esc(niceName(S.studios.B))}" maxlength="18">
+    ${ROOMS.map((k,i)=>`<label class="lbl" for="s${k}">STUDIO ${i+1}</label><input id="s${k}" value="${esc(roomName(k))}" maxlength="18">`).join('')}
     <label class="lbl">ÖPPET FÖR KUNDER</label>
     <div class="two"><input type="time" id="sO1" value="${openFrom()}" step="1800"><input type="time" id="sO2" value="${openTo()}" step="1800"></div>
     <div class="note">Styr vilka lediga tider kunder och nya kunder ser. Crewet kan boka när som helst.</div>
     <button class="btn" style="margin-top:22px" onclick="saveStudios()">Spara</button>`);
 }
 function saveStudios(){
-  S.studios.A = document.getElementById('sA').value.trim().toUpperCase() || 'STUDIO A';
-  S.studios.B = document.getElementById('sB').value.trim().toUpperCase() || 'STUDIO B';
+  ROOMS.forEach(k=>{ S.studios[k] = document.getElementById('s'+k).value.trim().toUpperCase() || ROOM_DEFAULT[k]; });
   const o1 = document.getElementById('sO1').value, o2 = document.getElementById('sO2').value;
   if(o1 && o2 && toMin(o2) > toMin(o1)){ S.studios.openFrom = o1; S.studios.openTo = o2; }
   else if(o1 || o2) toast('Öppettiderna sparades inte — stängning måste vara efter öppning');
@@ -10605,9 +10609,9 @@ function openForm(id, date, circleId, asCustomer){
     ${!b && !circ && !cust && isCrewRole(m.r) ? kindSeg('session', d) : ''}
 
     <label class="lbl">STUDIO</label>
-    <div class="studiopick ${!circ && !cust ? 'three' : ''}">
-      ${['A','B'].concat(!circ && !cust ? [EXT] : []).map(s=>`<button class="spick ${v.studio===s?'on':''}" data-s="${s}" onclick="pickStudio('${s}')" style="--s:${SC[s]}">
-        <b>${s===EXT ? 'Övrig studio' : esc(niceName(S.studios[s]))}</b><span id="st-${s}">${s===EXT ? 'Krockar inte' : '–'}</span></button>`).join('')}
+    <div class="studiopick rooms-${ROOMS.length + (!circ && !cust ? 1 : 0)}">
+      ${ROOMS.concat(!circ && !cust ? [EXT] : []).map(s=>`<button class="spick ${v.studio===s?'on':''}" data-s="${s}" onclick="pickStudio('${s}')" style="--s:${SC[s]}">
+        <b>${s===EXT ? 'Övrig studio' : esc(roomName(s))}</b><span id="st-${s}">${s===EXT ? 'Krockar inte' : '–'}</span></button>`).join('')}
     </div>
     ${!circ && !cust ? `<div id="fPlaceWrap" ${v.studio===EXT?'':'hidden'}>
       <label class="lbl" for="fPlace">VILKEN STUDIO</label>
@@ -10772,7 +10776,7 @@ function openMeeting(id, date){
     <label class="lbl" for="mTitle">VAD GÄLLER MÖTET</label>
     <input id="mTitle" value="${esc(v.title)}" placeholder="t.ex. Planering inför släppet, Crewmöte" maxlength="60" oninput="checkMeeting()">
     <label class="lbl">PLATS</label>
-    <div class="chips wrap" id="mPlaceChips">${[['A',niceName(S.studios.A)],['B',niceName(S.studios.B)],['','Annan plats']].map(([k,l])=>
+    <div class="chips wrap" id="mPlaceChips">${ROOMS.map(k=>[k, roomName(k)]).concat([['','Annan plats']]).map(([k,l])=>
       `<button type="button" class="chip ${v.studio===k?'on':''}" data-s="${k}" onclick="pickMeetPlace('${k}')">${k?`<i class="sw" style="background:${SC[k]}"></i>`:''}${esc(l)}</button>`).join('')}</div>
     <input id="mPlace" value="${esc(v.place||'')}" placeholder="Var? t.ex. Kontoret, Zoom-länk" maxlength="80" style="margin-top:8px;${v.studio?'display:none':''}">
     <label class="lbl">DATUM</label>
@@ -10859,7 +10863,7 @@ function checkForm(){
   const f = readForm(), box = document.getElementById('clash'), btn = document.getElementById('saveBtn');
   if(!box) return;
   priceHint();
-  ['A','B'].forEach(s=>{
+  ROOMS.forEach(s=>{
     const el=document.getElementById('st-'+s); if(!el) return;
     if(!f.date||!f.start||!f.end){ el.textContent='–'; return; }
     const ok = freeAt(s,f.date,f.start,f.end,editId);
@@ -10883,14 +10887,14 @@ function checkForm(){
   }
   const c = clash(f, editId);
   if(c.length){
-    const o=c[0], other = f.studio==='A'?'B':'A';
-    const alt = freeAt(other,f.date,f.start,f.end,editId);
+    const other = ROOMS.find(s=>s!==f.studio && freeAt(s,f.date,f.start,f.end,editId)) || '';
+    const alt = !!other;
     /* cirkelträff: visa alla överlapp — rummet, ledaren och deltagarna */
     const more = f.circleId ? circleConflicts(Object.assign({}, f, {leaderId:editId ? leaderIdOf(S.bookings.find(x=>x.id===editId)||f) : ''}), editId) : [];
     box.innerHTML = `<div class="warn"><b>Krock i ${esc(roomOf(f))}</b><br>
       ${c.map(o=>`${esc(o.who)} har ${o.start}–${o.end}${o.title?' · '+esc(o.title):''}.`).join('<br>')}
       ${more.length?`<br><b>Också:</b> ${more.map(esc).join('<br>')}`:''}
-      ${alt?`<br><button type="button" class="linkbtn inline" style="margin-left:0" onclick="pickStudio('${other}')">${esc(niceName(S.studios[other]))} är ledig, byt dit</button>`:''}</div>`;
+      ${alt?`<br><button type="button" class="linkbtn inline" style="margin-left:0" onclick="pickStudio('${other}')">${esc(roomName(other))} är ledig, byt dit</button>`:''}</div>`;
     btn.disabled = true;
   } else {
     const h = dur(f);
@@ -11101,7 +11105,7 @@ function openCircleEdit(id){
       <input id="ciT" type="time" value="${c&&c.slot?esc(c.slot.start||''):''}" aria-label="Starttid"></div>
     <div class="tiny muted" style="margin-top:5px">Används när nya deltagare placeras automatiskt (dag/kväll, vardag/helg).</div>
     <label class="lbl" for="ciR">RUM</label>
-    <select id="ciR"><option value="">Väljs per träff</option>${['A','B'].map(k=>`<option value="${k}" ${c&&c.studio===k?'selected':''}>${esc(niceName(S.studios[k]||k))}</option>`).join('')}</select>
+    <select id="ciR"><option value="">Väljs per träff</option>${ROOMS.map(k=>`<option value="${k}" ${c&&c.studio===k?'selected':''}>${esc(roomName(k))}</option>`).join('')}</select>
     <label class="lbl" for="ciE">LÄROPLAN (LÄROPLANSBANKEN)</label>
     <select id="ciE"><option value="">${eduCatalog?'Ingen':'Laddar …'}</option>${eduCatalog ? eduCatalog.list.map(x=>
       `<option value="${x.kod}" ${c&&c.eduCode===x.kod?'selected':''}>${x.kod} · ${esc(x.namn)}</option>`).join('') : c&&c.eduCode ? `<option value="${esc(c.eduCode)}" selected>${esc(c.eduCode)}</option>` : ''}</select>

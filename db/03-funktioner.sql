@@ -91,11 +91,23 @@ $$;
 
 /* Krockar passet med något som redan tar plats i studion? Förfrågningar och
    avböjda pass tar ingen plats — samma regel som booked() i appen. */
-/* Krock i ett av Bandos rum (A eller B). En övrig studio (X, någon annans rum) eller ett möte
+/* Bandos egna rum: A, B och C (Studio C nere, 2026-12). Samma lista som ROOMS i appen. */
+create or replace function bs_rooms() returns text[]
+language sql immutable as $$ select array['A','B','C'] $$;
+create or replace function bs_is_room(p text) returns boolean
+language sql immutable as $$ select coalesce(p = any(bs_rooms()), false) $$;
+
+/* Studio C:s namn i inställningarna, om det inte redan finns (ett namn som admin satt rörs inte).
+   up höjs så att appar som redan har inställningen hämtar den nya. */
+update records set data = data || jsonb_build_object('C', 'STUDIO C (NERE)'),
+       up = greatest(up + 1, (extract(epoch from now()) * 1000)::bigint)
+ where kind = 'setting' and id = 'studios' and not (data ? 'C');
+
+/* Krock i ett av Bandos rum (A, B eller C). En övrig studio (X, någon annans rum) eller ett möte
    utan studio krockar aldrig. */
 create or replace function bs_clash(p_studio text, p_span tsrange, p_ignore text) returns boolean
 language sql stable security definer set search_path = public as $$
-  select p_studio in ('A','B') and exists (
+  select bs_is_room(p_studio) and exists (
     select 1 from records r
      where r.kind = 'booking' and not r.del
        and coalesce(r.data->>'status','') not in ('request','declined')
@@ -113,7 +125,7 @@ language sql immutable as $$ select upper(bs_span(d)) - lower(bs_span(d)) betwee
 /* Minst en studio är ledig hela tiden — kunder och deltagare väljer ingen studio själva. */
 create or replace function bs_any_free(p_span tsrange, p_ignore text) returns boolean
 language sql stable security definer set search_path = public as $$
-  select not bs_clash('A', p_span, p_ignore) or not bs_clash('B', p_span, p_ignore)
+  select exists (select 1 from unnest(bs_rooms()) s where not bs_clash(s, p_span, p_ignore))
 $$;
 /* När passet börjar, som riktig tidpunkt (datum och tid är svensk tid). */
 create or replace function bs_starts(d jsonb) returns timestamptz
@@ -819,7 +831,7 @@ declare c jsonb; d jsonb;
 begin
   if not bs_leads(p_circle) then raise exception 'Bara cirkelns ledare kan boka'; end if;
   select data into c from records where kind='circle' and id = p_circle;
-  if p_studio is null or p_studio not in ('A','B') then raise exception 'Välj studio'; end if;
+  if not bs_is_room(p_studio) then raise exception 'Välj studio'; end if;
   if p_start = p_end then raise exception 'Start och slut är samma tid'; end if;
   d := jsonb_build_object('id', bs_uid('b'), 'studio', p_studio, 'date', p_date::text, 'start', p_start,
     'end', p_end, 'who', c->>'leader', 'title', c->>'n', 'note','', 'circleId', p_circle, 'status','',
@@ -847,7 +859,7 @@ begin
     raise exception 'Bara admin och artistens producenter kan svara';
   end if;
   if not coalesce(p_approve, false) then return bs_put_booking(d || '{"status":"declined"}'); end if;
-  if p_studio is null or p_studio not in ('A','B') then raise exception 'Välj studio'; end if;
+  if not bs_is_room(p_studio) then raise exception 'Välj studio'; end if;
   /* kollas här, inte bara i appen — någon kan ha bokat tiden under tiden */
   if bs_clash(p_studio, bs_span(d), p_booking) then raise exception 'Studion hann bli upptagen'; end if;
   if coalesce(d->>'circleId','') <> '' then perform bs_check_circle_session(d || jsonb_build_object('studio', p_studio), p_booking); end if;
@@ -941,7 +953,7 @@ begin
   if bs_locked(p_booking) then raise exception 'Passet är kontrollerat — admin måste låsa upp det först'; end if;
   if d->>'status' = 'done' then raise exception 'Passet är redan genomfört — ångra det först'; end if;
   if coalesce(d->>'status','') in ('request','declined') then raise exception 'Passet är inte bokat'; end if;
-  if p_studio is null or p_studio not in ('A','B') then raise exception 'Välj studio'; end if;
+  if not bs_is_room(p_studio) then raise exception 'Välj studio'; end if;
   if p_start is null or p_start !~ '^\d\d:\d\d$' then raise exception 'Välj en starttid'; end if;
   n := d || jsonb_build_object('date', p_date::text, 'start', p_start, 'studio', p_studio,
     'end', to_char(p_start::time + make_interval(mins => (want * 60)::int), 'HH24:MI'));
@@ -979,9 +991,9 @@ begin
       'end', to_char(p_start::time + make_interval(mins => (want * 60)::int), 'HH24:MI'));
     yr := left(dt, 4); hrs := bs_len_h(d);
     begin
-      if p_studio in ('A','B') then
+      if bs_is_room(p_studio) then
         if bs_clash(p_studio, bs_span(d), null) then raise exception 'Studion är upptagen'; end if;
-      elsif not coalesce(bs_any_free(bs_span(d), null), false) then raise exception 'Båda studiorna är upptagna';
+      elsif not coalesce(bs_any_free(bs_span(d), null), false) then raise exception 'Alla studior är upptagna';
       end if;
       perform bs_check_circle_session(d, null, coalesce((extra->>yr)::numeric, 0));
       extra := extra || jsonb_build_object(yr, coalesce((extra->>yr)::numeric, 0) + hrs);
@@ -1086,7 +1098,7 @@ language plpgsql security definer set search_path = public as $$
 declare me members := bs_me(); d jsonb;
 begin
   if not bs_is_crew() then raise exception 'Skicka en förfrågan — crewet bekräftar tiden'; end if;
-  if p_studio is null or p_studio not in ('A','B') then raise exception 'Välj studio'; end if;
+  if not bs_is_room(p_studio) then raise exception 'Välj studio'; end if;
   if p_start = p_end then raise exception 'Start och slut är samma tid'; end if;
   d := jsonb_build_object('id', bs_uid('b'), 'studio', p_studio, 'date', p_date::text, 'start', p_start,
     'end', p_end, 'who', me.name, 'title','Studiotid', 'note','', 'circleId','', 'status','',
@@ -1217,7 +1229,7 @@ begin
   if not bs_is_admin() then raise exception 'Bara admin och manager svarar på nya kunder'; end if;
   select * into l from leads where id = p_lead for update;
   if l.id is null or l.status <> 'new' then raise exception 'Förfrågan finns inte längre'; end if;
-  if p_studio is null or p_studio not in ('A','B') then raise exception 'Välj studio'; end if;
+  if not bs_is_room(p_studio) then raise exception 'Välj studio'; end if;
   d := jsonb_build_object('id', bs_uid('b'), 'studio', p_studio, 'date', l.date::text, 'start', l.start_t,
     'end', l.end_t, 'who', l.name, 'title','Studiotid', 'note', coalesce(l.message,''), 'circleId','',
     'status','', 'hours', null, 'present','[]'::jsonb, 'paid', true, 'with','[]'::jsonb, 'artistId','',
@@ -2913,7 +2925,7 @@ $$;
 /* Pass som ska ha studiokontroll: bokade pass i en studio som har börjat. */
 create or replace function bs_check_needed(d jsonb) returns boolean
 language sql stable as $$
-  select coalesce(d->>'status','') in ('', 'done') and coalesce(d->>'studio','') in ('A','B') and coalesce(d->>'busy','') = ''
+  select coalesce(d->>'status','') in ('', 'done') and bs_is_room(d->>'studio') and coalesce(d->>'busy','') = ''
      and coalesce(d->>'type','') <> 'meeting'
      and coalesce(d->>'date','') ~ '^\d{4}-\d\d-\d\d$'
 $$;

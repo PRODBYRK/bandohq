@@ -214,7 +214,22 @@ ok('betalande kund: betald förfrågan som förut', kp.paid===true && kp.artistI
 await as(db,U.kund,()=>rpc('cancel_my_booking',{p_booking:kp.id}));
 await q(`update members set customer_type=null where id='kund'`);
 ok('en tid där en studio är ledig går bra', (await as(db,U.kund,()=>rpc('request_customer_slot',{p_date:'2026-12-01',p_start:'14:00',p_end:'17:00'}))).status==='request');
-ok('men inte när båda studiorna är upptagna', /fullbokad/.test(await boom(()=>as(db,U.kund,()=>rpc('request_customer_slot',{p_date:'2026-12-01',p_start:'18:00',p_end:'21:00',p_studio:''})))||''));
+/* Studio C (nere, 2026-12): ett tredje rum. A (busy) och B (cirkelpasset) är upptagna 18–21, C är ledig.
+   Flödet rullas tillbaka, så att resten av testerna ser samma data som förut. */
+const rooms = await one(`select bs_is_room('A') a, bs_is_room('C') c, bs_is_room('D') d, bs_is_room('X') x, bs_is_room(null) n`);
+ok('Bandos rum är A, B och C — inte en övrig studio (X) eller ett okänt rum', rooms.a && rooms.c && !rooms.d && !rooms.x && !rooms.n, rooms);
+await q('begin');
+const kC = await as(db,U.kund,()=>rpc('request_customer_slot',{p_date:'2026-12-01',p_start:'18:00',p_end:'21:00',p_studio:''}));
+const apC = await as(db,U.az,()=>rpc('answer_request',{p_booking:kC.id,p_approve:true,p_studio:'C'}));
+const afterC = await one(`select bs_any_free(tsrange('2026-12-01 18:00','2026-12-01 21:00'), null) f,
+  bs_clash('C', tsrange('2026-12-01 19:00','2026-12-01 20:00'), null) cl, bs_check_needed(jsonb_build_object('studio','C','date','2026-12-01')) chk, bs_check_needed(jsonb_build_object('studio','X','date','2026-12-01')) chkx`);
+await q('rollback');
+ok('Studio C räknas: med A och B upptagna går tiden ändå att fråga om', kC.status==='request', kC);
+ok('och förfrågan kan godkännas i Studio C', apC.status==='' && apC.studio==='C', apC);
+ok('Studio C krockar, fyller dagen och har studiokontroll som de andra', afterC.f===false && afterC.cl===true && afterC.chk===true && afterC.chkx===false, afterC);
+await bk('busyC',{date:'2026-12-01',start:'17:00',end:'22:00',studio:'C',circleId:'',who:'RKAY'});
+ok('men inte när alla tre studiorna är upptagna', /fullbokad/.test(await boom(()=>as(db,U.kund,()=>rpc('request_customer_slot',{p_date:'2026-12-01',p_start:'18:00',p_end:'21:00',p_studio:''})))||''));
+ok('ett okänt rum nekas', /Välj studio/.test(await boom(()=>as(db,U.az,()=>rpc('book_circle_session',{p_circle:'c1',p_date:'2026-12-16',p_start:'18:00',p_end:'21:00',p_studio:'D'})))||''));
 ok('och inte bakåt i tiden', /framåt i tiden/.test(await boom(()=>as(db,U.kund,()=>rpc('request_customer_slot',{p_date:'2020-01-01',p_start:'10:00',p_end:'13:00',p_studio:''})))||''));
 ok('kunden kan inte avboka någon annans pass', /inte din/.test(await boom(()=>as(db,U.kund,()=>rpc('cancel_my_booking',{p_booking:'s1'})))||''));
 ok('men sin egen', (await as(db,U.kund,()=>rpc('cancel_my_booking',{p_booking:cb.id}))).del===true);

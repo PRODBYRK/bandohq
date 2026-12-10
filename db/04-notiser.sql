@@ -484,7 +484,7 @@ create or replace function live_due() returns jsonb
 language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('token', t.token, 'member', m.id, 'booking', r.id,
       'title', coalesce(nullif(r.data->>'title', ''), 'Session'), 'studio', bs_room(r.data),
-      'color', case r.data->>'studio' when 'A' then '#7c3aed' when 'B' then '#0284c7' else '#ff3ebf' end,
+      'color', case r.data->>'studio' when 'A' then '#7c3aed' when 'B' then '#0284c7' when 'C' then '#d97706' else '#ff3ebf' end,
       'who', coalesce(r.data->>'who', ''), 'start', extract(epoch from bs_starts(r.data)), 'end', extract(epoch from bs_ends(r.data)))
       order by r.id, m.id), '[]'::jsonb)
   from records r
